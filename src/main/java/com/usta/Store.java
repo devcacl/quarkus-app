@@ -73,8 +73,12 @@ public class Store {
     private static final NumberFormat CURRENCY =
             NumberFormat.getNumberInstance(new Locale("es", "CO"));
 
+    // ------------------------------------------------------------------
+    // Rutas
+    // ------------------------------------------------------------------
+
+    // Lista de videojuegos
     @GET
-    @Path("/")
     @Produces(MediaType.TEXT_HTML)
     public String list(@QueryParam("msg") String msg) {
 
@@ -90,6 +94,7 @@ public class Store {
                             <th>Género</th>
                             <th>Precio</th>
                             <th>Stock</th>
+                            <th>Acciones</th>
                         </tr>
                     </thead>
 
@@ -108,17 +113,16 @@ public class Store {
         return page("Inventario", body);
     }
 
-    // Create new videogame
-
+    // Formulario para crear
     @GET
     @Path("/new")
     @Produces(MediaType.TEXT_HTML)
     public String createForm() {
 
         String body = """
-                <h2>Crear Videojuego</h2>
+                <h2>Agregar videojuego</h2>
 
-                <form method="post" action="/add">
+                <form method="post" action="/new">
                     %s
 
                     <p class="form-acciones">
@@ -136,8 +140,56 @@ public class Store {
         return page("Agregar videojuego", body);
     }
 
+    // Formulario para actualizar
+    @GET
+    @Path("/edit")
+    @Produces(MediaType.TEXT_HTML)
+    public Response editForm(@QueryParam("codigo") String code) {
+
+        Videogame videogame = findByCode(code);
+
+        if (videogame == null) {
+            return redirect("Videojuego " + code + " no encontrado.");
+        }
+
+        // El código se envía oculto porque no se puede modificar
+        String fields = "<input type=\"hidden\" name=\"code\" value=\""
+                + videogame.getCode()
+                + "\"/>"
+                + fields(videogame);
+
+        String body = """
+                <h2>Editar videojuego %s</h2>
+
+                <form method="post" action="/edit">
+                    %s
+
+                    <p class="form-acciones">
+                        <button class="btn btn-primario" type="submit">
+                            Guardar cambios
+                        </button>
+
+                        <a class="btn" href="/">
+                            Volver
+                        </a>
+                    </p>
+                </form>
+                """.formatted(
+                videogame.getCode(),
+                fields
+        );
+
+        return Response
+                .ok(page("Editar videojuego", body))
+                .build();
+    }
+
+    // ------------------------------------------------------------------
+    // Crear
+    // ------------------------------------------------------------------
+
     @POST
-    @Path("/add")
+    @Path("/new")
     @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
     public Response create(
             @FormParam("code") String code,
@@ -147,7 +199,9 @@ public class Store {
             @FormParam("stock") String stock) {
 
         if (exists(code)) {
-            return redirect("El código " + code + " ya existe.");
+            return redirect(
+                    "El código " + code + " ya existe."
+            );
         }
 
         Double validPrice = validPrice(price);
@@ -169,13 +223,131 @@ public class Store {
                 )
         );
 
-        return redirect("Producto " + code + " agregado.");
+        return redirect(
+                "Videojuego " + code + " agregado."
+        );
+    }
+
+    // ------------------------------------------------------------------
+    // Actualizar
+    // ------------------------------------------------------------------
+
+    @POST
+    @Path("/edit")
+    @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
+    public Response update(
+            @FormParam("code") String code,
+            @FormParam("title") String title,
+            @FormParam("gender") String gender,
+            @FormParam("price") String price,
+            @FormParam("stock") String stock) {
+
+        Videogame videogame = findByCode(code);
+
+        if (videogame == null) {
+            return redirect(
+                    "Videojuego " + code + " no encontrado."
+            );
+        }
+
+        Double validPrice = validPrice(price);
+        Integer validStock = validStock(stock);
+
+        if (validPrice == null || validStock == null) {
+            return redirect(
+                    "Precio y stock deben ser números válidos (>= 0)."
+            );
+        }
+
+        videogame.setTitle(title);
+        videogame.setGender(gender);
+        videogame.setPrice(validPrice);
+        videogame.setStock(validStock);
+
+        return redirect(
+                "Videojuego " + code + " actualizado."
+        );
+    }
+
+    // ------------------------------------------------------------------
+    // Métodos auxiliares
+    // ------------------------------------------------------------------
+
+    private boolean exists(String code) {
+
+        return inventory.stream()
+                .anyMatch(
+                        p -> p.getCode().equals(code)
+                );
+    }
+
+    private Videogame findByCode(String code) {
+
+        return inventory.stream()
+                .filter(
+                        p -> p.getCode().equals(code)
+                )
+                .findFirst()
+                .orElse(null);
+    }
+
+    private Double validPrice(String value) {
+
+        try {
+
+            double price = Double.parseDouble(
+                    value.trim()
+            );
+
+            return price >= 0 ? price : null;
+
+        } catch (NumberFormatException |
+                 NullPointerException e) {
+
+            return null;
+        }
+    }
+
+    private Integer validStock(String value) {
+
+        try {
+
+            int stock = Integer.parseInt(
+                    value.trim()
+            );
+
+            return stock >= 0 ? stock : null;
+
+        } catch (NumberFormatException |
+                 NullPointerException e) {
+
+            return null;
+        }
+    }
+
+    // POST-Redirect-GET
+    private Response redirect(String msg) {
+
+        return Response.seeOther(
+                UriBuilder
+                        .fromPath("/")
+                        .queryParam("msg", msg)
+                        .build()
+        ).build();
     }
 
     private String message(String msg) {
-        return (msg == null || msg.isBlank()
+
+        return (msg == null || msg.isBlank())
                 ? ""
-                : "<p class=\"msg\">" + msg + "</p>");
+                : "<p class=\"msg\">" + msg + "</p>";
+    }
+
+    private String tableRows() {
+
+        return inventory.stream()
+                .map(this::videogameRow)
+                .collect(Collectors.joining());
     }
 
     private String videogameRow(Videogame v) {
@@ -186,31 +358,36 @@ public class Store {
                 + "<td>" + v.getGender() + "</td>"
                 + "<td>" + formatPrice(v.getPrice()) + "</td>"
                 + "<td>" + v.getStock() + "</td>"
+                + "<td class=\"acciones\">"
+
+                + "<a class=\"btn\" href=\"/edit?codigo="
+                + encode(v.getCode())
+                + "\">Editar</a>"
+
+                + "</td>"
                 + "</tr>";
     }
 
     private String formatPrice(double value) {
+
         return "$ " + CURRENCY.format(value);
     }
 
     private String encode(String text) {
+
         return URLEncoder.encode(
                 text,
                 StandardCharsets.UTF_8
         );
     }
 
-    private String tableRows() {
-        return inventory.stream()
-                .map(this::videogameRow)
-                .collect(Collectors.joining());
-    }
-
+    // Formulario de crear o editar
     private String fields(Videogame videogame) {
 
-        String codeField = videogame == null
-                ? field("Código", "code", "", true)
-                : "";
+        String codeField =
+                videogame == null
+                        ? field("Código", "code", "", true)
+                        : "";
 
         return codeField
                 + field(
@@ -247,24 +424,6 @@ public class Store {
         );
     }
 
-    // Muestre list(). Patrón POST-Redirect-GET:
-    // evita reenviar el formulario.
-    private Response redirect(String msg) {
-
-        return Response.seeOther(
-                UriBuilder
-                        .fromPath("/")
-                        .queryParam("msg", msg)
-                        .build()
-        ).build();
-    }
-
-    private boolean exists(String code) {
-
-        return inventory.stream()
-                .anyMatch(p -> p.getCode().equals(code));
-    }
-
     private String field(
             String label,
             String name,
@@ -282,33 +441,9 @@ public class Store {
                 + "/>";
     }
 
-    private Double validPrice(String value) {
-
-        try {
-            double price = Double.parseDouble(value.trim());
-
-            return price >= 0 ? price : null;
-
-        } catch (NumberFormatException |
-                 NullPointerException e) {
-
-            return null;
-        }
-    }
-
-    private Integer validStock(String value) {
-
-        try {
-            int stock = Integer.parseInt(value.trim());
-
-            return stock >= 0 ? stock : null;
-
-        } catch (NumberFormatException |
-                 NullPointerException e) {
-
-            return null;
-        }
-    }
+    // ------------------------------------------------------------------
+    // Página HTML
+    // ------------------------------------------------------------------
 
     private String page(String title, String body) {
 
