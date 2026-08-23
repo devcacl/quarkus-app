@@ -1,0 +1,403 @@
+package com.usta;
+
+import jakarta.ws.rs.*;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.UriBuilder;
+
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.text.NumberFormat;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.stream.Collectors;
+
+@Path("/")
+public class Store {
+
+    public static class Videogame {
+        private String code;
+        private String title;
+        private String gender;
+        private double price;
+        private int stock;
+
+        public Videogame(String code, String title, String gender, double price, int stock) {
+            this.code = code;
+            this.title = title;
+            this.gender = gender;
+            this.price = price;
+            this.stock = stock;
+        }
+
+        public String getCode() {
+            return code;
+        }
+
+        public String getTitle() {
+            return title;
+        }
+
+        public void setTitle(String title) {
+            this.title = title;
+        }
+
+        public String getGender() {
+            return gender;
+        }
+
+        public void setGender(String gender) {
+            this.gender = gender;
+        }
+
+        public double getPrice() {
+            return price;
+        }
+
+        public void setPrice(double price) {
+            this.price = price;
+        }
+
+        public int getStock() {
+            return stock;
+        }
+
+        public void setStock(int stock) {
+            this.stock = stock;
+        }
+    }
+
+    private final List<Videogame> inventory = new ArrayList<>();
+
+    private static final NumberFormat CURRENCY =
+            NumberFormat.getNumberInstance(new Locale("es", "CO"));
+
+    @GET
+    @Path("/")
+    @Produces(MediaType.TEXT_HTML)
+    public String list(@QueryParam("msg") String msg) {
+
+        String body = """
+                <h2>Lista de videojuegos</h2>
+                %s
+
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Código</th>
+                            <th>Título</th>
+                            <th>Género</th>
+                            <th>Precio</th>
+                            <th>Stock</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        %s
+                    </tbody>
+                </table>
+
+                <p class="form-acciones">
+                    <a class="btn btn-primario" href="/new">
+                        Agregar videojuego
+                    </a>
+                </p>
+                """.formatted(message(msg), tableRows());
+
+        return page("Inventario", body);
+    }
+
+    // Create new videogame
+
+    @GET
+    @Path("/new")
+    @Produces(MediaType.TEXT_HTML)
+    public String createForm() {
+
+        String body = """
+                <h2>Crear Videojuego</h2>
+
+                <form method="post" action="/add">
+                    %s
+
+                    <p class="form-acciones">
+                        <button class="btn btn-primario" type="submit">
+                            Guardar
+                        </button>
+
+                        <a class="btn" href="/">
+                            Volver
+                        </a>
+                    </p>
+                </form>
+                """.formatted(fields(null));
+
+        return page("Agregar videojuego", body);
+    }
+
+    @POST
+    @Path("/add")
+    @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
+    public Response create(
+            @FormParam("code") String code,
+            @FormParam("title") String title,
+            @FormParam("gender") String gender,
+            @FormParam("price") String price,
+            @FormParam("stock") String stock) {
+
+        if (exists(code)) {
+            return redirect("El código " + code + " ya existe.");
+        }
+
+        Double validPrice = validPrice(price);
+        Integer validStock = validStock(stock);
+
+        if (validPrice == null || validStock == null) {
+            return redirect(
+                    "Precio y stock deben ser números válidos (>= 0)."
+            );
+        }
+
+        inventory.add(
+                new Videogame(
+                        code,
+                        title,
+                        gender,
+                        validPrice,
+                        validStock
+                )
+        );
+
+        return redirect("Producto " + code + " agregado.");
+    }
+
+    private String message(String msg) {
+        return (msg == null || msg.isBlank()
+                ? ""
+                : "<p class=\"msg\">" + msg + "</p>");
+    }
+
+    private String videogameRow(Videogame v) {
+
+        return "<tr>"
+                + "<td>" + v.getCode() + "</td>"
+                + "<td>" + v.getTitle() + "</td>"
+                + "<td>" + v.getGender() + "</td>"
+                + "<td>" + formatPrice(v.getPrice()) + "</td>"
+                + "<td>" + v.getStock() + "</td>"
+                + "</tr>";
+    }
+
+    private String formatPrice(double value) {
+        return "$ " + CURRENCY.format(value);
+    }
+
+    private String encode(String text) {
+        return URLEncoder.encode(
+                text,
+                StandardCharsets.UTF_8
+        );
+    }
+
+    private String tableRows() {
+        return inventory.stream()
+                .map(this::videogameRow)
+                .collect(Collectors.joining());
+    }
+
+    private String fields(Videogame videogame) {
+
+        String codeField = videogame == null
+                ? field("Código", "code", "", true)
+                : "";
+
+        return codeField
+                + field(
+                "Título",
+                "title",
+                videogame == null
+                        ? ""
+                        : videogame.getTitle(),
+                true
+        )
+                + field(
+                "Género",
+                "gender",
+                videogame == null
+                        ? ""
+                        : videogame.getGender(),
+                true
+        )
+                + field(
+                "Precio",
+                "price",
+                videogame == null
+                        ? ""
+                        : String.valueOf(videogame.getPrice()),
+                true
+        )
+                + field(
+                "Stock",
+                "stock",
+                videogame == null
+                        ? ""
+                        : String.valueOf(videogame.getStock()),
+                true
+        );
+    }
+
+    // Muestre list(). Patrón POST-Redirect-GET:
+    // evita reenviar el formulario.
+    private Response redirect(String msg) {
+
+        return Response.seeOther(
+                UriBuilder
+                        .fromPath("/")
+                        .queryParam("msg", msg)
+                        .build()
+        ).build();
+    }
+
+    private boolean exists(String code) {
+
+        return inventory.stream()
+                .anyMatch(p -> p.getCode().equals(code));
+    }
+
+    private String field(
+            String label,
+            String name,
+            String value,
+            boolean required) {
+
+        return "<label for=\"" + name + "\">"
+                + label
+                + "</label>"
+
+                + "<input id=\"" + name + "\""
+                + " name=\"" + name + "\""
+                + " value=\"" + value + "\""
+                + (required ? " required" : "")
+                + "/>";
+    }
+
+    private Double validPrice(String value) {
+
+        try {
+            double price = Double.parseDouble(value.trim());
+
+            return price >= 0 ? price : null;
+
+        } catch (NumberFormatException |
+                 NullPointerException e) {
+
+            return null;
+        }
+    }
+
+    private Integer validStock(String value) {
+
+        try {
+            int stock = Integer.parseInt(value.trim());
+
+            return stock >= 0 ? stock : null;
+
+        } catch (NumberFormatException |
+                 NullPointerException e) {
+
+            return null;
+        }
+    }
+
+    private String page(String title, String body) {
+
+        return """
+                <!DOCTYPE html>
+                <html lang="es">
+
+                <head>
+
+                    <meta charset="UTF-8"/>
+
+                    <title>%s · Monolito</title>
+
+                    <style>
+
+                        body {
+                            font-family: Calibri, Arial, sans-serif;
+                            max-width: 640px;
+                            margin: 40px auto;
+                            font-size: 18px;
+                            text-align: center;
+                        }
+
+                        h2 {
+                            color: #1f4e79;
+                            font-size: 28px;
+                        }
+
+                        table {
+                            border-collapse: collapse;
+                            margin: 16px auto;
+                        }
+
+                        th, td {
+                            border: 1px solid #1f4e79;
+                            padding: 10px 14px;
+                            text-align: left;
+                            font-size: 16px;
+                        }
+
+                        th {
+                            background: #e6ebf4;
+                            color: #1f4e79;
+                        }
+
+                        .msg {
+                            color: #1f4e79;
+                        }
+
+                        .btn {
+                            display: inline-block;
+                            padding: 8px 18px;
+                            border-radius: 4px;
+                            text-decoration: none;
+                            font-size: 16px;
+                        }
+
+                        .btn-primario {
+                            background: #1f4e79;
+                            color: #fff;
+                        }
+
+                        label {
+                            display: block;
+                            margin-top: 10px;
+                            font-weight: bold;
+                        }
+
+                        input {
+                            padding: 6px;
+                            width: 220px;
+                            margin-top: 2px;
+                        }
+
+                        .form-acciones {
+                            margin-top: 16px;
+                        }
+
+                    </style>
+
+                </head>
+
+                <body>
+
+                    %s
+
+                </body>
+
+                </html>
+                """.formatted(title, body);
+    }
+}
