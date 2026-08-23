@@ -1,5 +1,6 @@
 package com.usta;
 
+import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
@@ -13,17 +14,43 @@ import java.util.List;
 import java.util.Locale;
 import java.util.stream.Collectors;
 
+/**
+ * Store: todo el monolito en una sola clase.
+ *
+ * Rutas:
+ *   GET  /                  lista de videojuegos
+ *   GET  /new               formulario para crear · POST /new guarda
+ *   GET  /edit?codigo=      formulario para editar · POST /edit actualiza
+ *   GET  /delete?codigo=    elimina un videojuego
+ *
+ * Sin base de datos y sin tests.
+ */
+@ApplicationScoped
 @Path("/")
 public class Store {
 
+    /**
+     * Entidad: POJO con atributos privados,
+     * constructor y getters/setters.
+     *
+     * El código no tiene setter porque
+     * es el identificador del videojuego.
+     */
     public static class Videogame {
+
         private String code;
         private String title;
         private String gender;
         private double price;
         private int stock;
 
-        public Videogame(String code, String title, String gender, double price, int stock) {
+        public Videogame(
+                String code,
+                String title,
+                String gender,
+                double price,
+                int stock) {
+
             this.code = code;
             this.title = title;
             this.gender = gender;
@@ -68,16 +95,23 @@ public class Store {
         }
     }
 
+    // Lista en memoria:
+    // se pierde al reiniciar el servidor.
     private final List<Videogame> inventory = new ArrayList<>();
 
     private static final NumberFormat CURRENCY =
-            NumberFormat.getNumberInstance(new Locale("es", "CO"));
+            NumberFormat.getNumberInstance(
+                    new Locale("es", "CO")
+            );
 
     // ------------------------------------------------------------------
     // Rutas
     // ------------------------------------------------------------------
 
-    // Lista de videojuegos
+    /**
+     * Página principal:
+     * mensaje, botón para crear y tabla de videojuegos.
+     */
     @GET
     @Produces(MediaType.TEXT_HTML)
     public String list(@QueryParam("msg") String msg) {
@@ -108,12 +142,18 @@ public class Store {
                         Agregar videojuego
                     </a>
                 </p>
-                """.formatted(message(msg), tableRows());
+                """.formatted(
+                message(msg),
+                tableRows()
+        );
 
         return page("Inventario", body);
     }
 
-    // Formulario para crear
+    /**
+     * Formulario para crear:
+     * se envía a POST /new.
+     */
     @GET
     @Path("/new")
     @Produces(MediaType.TEXT_HTML)
@@ -126,7 +166,9 @@ public class Store {
                     %s
 
                     <p class="form-acciones">
-                        <button class="btn btn-primario" type="submit">
+                        <button
+                            class="btn btn-primario"
+                            type="submit">
                             Guardar
                         </button>
 
@@ -135,28 +177,41 @@ public class Store {
                         </a>
                     </p>
                 </form>
-                """.formatted(fields(null));
+                """.formatted(
+                fields(null)
+        );
 
         return page("Agregar videojuego", body);
     }
 
-    // Formulario para actualizar
+    /**
+     * Formulario para editar:
+     * se envía a POST /edit.
+     *
+     * Si el código no existe,
+     * redirige a la lista.
+     */
     @GET
     @Path("/edit")
     @Produces(MediaType.TEXT_HTML)
-    public Response editForm(@QueryParam("codigo") String code) {
+    public Response editForm(
+            @QueryParam("codigo") String code) {
 
         Videogame videogame = findByCode(code);
 
         if (videogame == null) {
-            return redirect("Videojuego " + code + " no encontrado.");
+            return redirect(
+                    "Videojuego " + code + " no encontrado."
+            );
         }
 
-        // El código se envía oculto porque no se puede modificar
-        String fields = "<input type=\"hidden\" name=\"code\" value=\""
-                + videogame.getCode()
-                + "\"/>"
-                + fields(videogame);
+        // El código viaja oculto porque
+        // no se puede editar.
+        String fields =
+                "<input type=\"hidden\" name=\"code\" value=\""
+                        + videogame.getCode()
+                        + "\"/>"
+                        + fields(videogame);
 
         String body = """
                 <h2>Editar videojuego %s</h2>
@@ -165,7 +220,9 @@ public class Store {
                     %s
 
                     <p class="form-acciones">
-                        <button class="btn btn-primario" type="submit">
+                        <button
+                            class="btn btn-primario"
+                            type="submit">
                             Guardar cambios
                         </button>
 
@@ -188,6 +245,9 @@ public class Store {
     // Crear
     // ------------------------------------------------------------------
 
+    /**
+     * Guarda un nuevo videojuego.
+     */
     @POST
     @Path("/new")
     @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
@@ -232,6 +292,9 @@ public class Store {
     // Actualizar
     // ------------------------------------------------------------------
 
+    /**
+     * Actualiza un videojuego existente.
+     */
     @POST
     @Path("/edit")
     @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
@@ -270,6 +333,31 @@ public class Store {
     }
 
     // ------------------------------------------------------------------
+    // Eliminar
+    // ------------------------------------------------------------------
+
+    /**
+     * Elimina un videojuego por su código.
+     */
+    @GET
+    @Path("/delete")
+    public Response delete(
+            @QueryParam("codigo") String code) {
+
+        if (inventory.removeIf(
+                p -> p.getCode().equals(code))) {
+
+            return redirect(
+                    "Videojuego " + code + " eliminado."
+            );
+        }
+
+        return redirect(
+                "Videojuego " + code + " no encontrado."
+        );
+    }
+
+    // ------------------------------------------------------------------
     // Métodos auxiliares
     // ------------------------------------------------------------------
 
@@ -291,6 +379,8 @@ public class Store {
                 .orElse(null);
     }
 
+    // null si no es un número
+    // o si es negativo.
     private Double validPrice(String value) {
 
         try {
@@ -325,7 +415,13 @@ public class Store {
         }
     }
 
-    // POST-Redirect-GET
+    /**
+     * 303 See Other hacia la lista
+     * con el mensaje en ?msg=.
+     *
+     * Patrón POST-Redirect-GET:
+     * evita reenviar el formulario.
+     */
     private Response redirect(String msg) {
 
         return Response.seeOther(
@@ -358,13 +454,21 @@ public class Store {
                 + "<td>" + v.getGender() + "</td>"
                 + "<td>" + formatPrice(v.getPrice()) + "</td>"
                 + "<td>" + v.getStock() + "</td>"
+
                 + "<td class=\"acciones\">"
 
                 + "<a class=\"btn\" href=\"/edit?codigo="
                 + encode(v.getCode())
-                + "\">Editar</a>"
+                + "\">Editar</a> "
+
+                + "<a class=\"btn\" href=\"/delete?codigo="
+                + encode(v.getCode())
+                + "\" onclick=\"return confirm('¿Eliminar "
+                + v.getTitle()
+                + "?')\">Eliminar</a>"
 
                 + "</td>"
+
                 + "</tr>";
     }
 
@@ -381,15 +485,27 @@ public class Store {
         );
     }
 
-    // Formulario de crear o editar
+    /**
+     * Formulario de crear (videogame null)
+     * o editar (valores del videojuego).
+     *
+     * El código solo aparece al crear,
+     * porque no se puede editar.
+     */
     private String fields(Videogame videogame) {
 
         String codeField =
                 videogame == null
-                        ? field("Código", "code", "", true)
+                        ? field(
+                        "Código",
+                        "code",
+                        "",
+                        true
+                )
                         : "";
 
         return codeField
+
                 + field(
                 "Título",
                 "title",
@@ -398,6 +514,7 @@ public class Store {
                         : videogame.getTitle(),
                 true
         )
+
                 + field(
                 "Género",
                 "gender",
@@ -406,20 +523,26 @@ public class Store {
                         : videogame.getGender(),
                 true
         )
+
                 + field(
                 "Precio",
                 "price",
                 videogame == null
                         ? ""
-                        : String.valueOf(videogame.getPrice()),
+                        : String.valueOf(
+                        videogame.getPrice()
+                ),
                 true
         )
+
                 + field(
                 "Stock",
                 "stock",
                 videogame == null
                         ? ""
-                        : String.valueOf(videogame.getStock()),
+                        : String.valueOf(
+                        videogame.getStock()
+                ),
                 true
         );
     }
@@ -445,7 +568,12 @@ public class Store {
     // Página HTML
     // ------------------------------------------------------------------
 
-    private String page(String title, String body) {
+    /**
+     * Envuelve el contenido en el documento HTML completo.
+     */
+    private String page(
+            String title,
+            String body) {
 
         return """
                 <!DOCTYPE html>
